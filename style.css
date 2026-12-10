@@ -1,0 +1,254 @@
+
+const form = document.getElementById("formTransacao");
+const lista = document.getElementById("listaTransacoes");
+const filtro = document.getElementById("filtro");
+
+let transacoes = JSON.parse(
+    localStorage.getItem("transacoes")
+) || [];
+
+let grafico;
+
+// Formatação monetária
+function moeda(valor) {
+    return valor.toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+    });
+}
+
+// Data atual
+document.getElementById("dataAtual").textContent =
+    new Date().toLocaleDateString("pt-BR");
+
+document.getElementById("data").value =
+    new Date().toISOString().slice(0, 10);
+
+// Salvar dados
+function salvar() {
+    localStorage.setItem(
+        "transacoes",
+        JSON.stringify(transacoes)
+    );
+}
+
+// Cadastrar movimentação
+form.addEventListener("submit", function(e) {
+    e.preventDefault();
+
+    const descricao =
+        document.getElementById("descricao").value.trim();
+
+    const valor =
+        Number(document.getElementById("valor").value);
+
+    const tipo =
+        document.getElementById("tipo").value;
+
+    const categoria =
+        document.getElementById("categoria").value;
+
+    const data =
+        document.getElementById("data").value;
+
+    if (!descricao || !data || !Number.isFinite(valor) || valor <= 0) {
+        alert("Preencha os campos corretamente.");
+        return;
+    }
+
+    const transacao = {
+        id: crypto.randomUUID(),
+        descricao,
+        valor,
+        tipo,
+        categoria,
+        data
+    };
+
+    transacoes.push(transacao);
+
+    salvar();
+    atualizar();
+
+    form.reset();
+
+    document.getElementById("data").value =
+        new Date().toISOString().slice(0, 10);
+});
+
+// Excluir movimentação
+function excluir(id) {
+    if (!confirm("Deseja realmente excluir esta movimentação?")) {
+        return;
+    }
+
+    transacoes = transacoes.filter(
+        item => item.id !== id
+    );
+
+    salvar();
+    atualizar();
+}
+
+// Calcular totais
+function calcularTotais() {
+    const receitas = transacoes
+        .filter(t => t.tipo === "receita")
+        .reduce((total, t) => total + t.valor, 0);
+
+    const despesas = transacoes
+        .filter(t => t.tipo === "despesa")
+        .reduce((total, t) => total + t.valor, 0);
+
+    const saldo = receitas - despesas;
+
+    document.getElementById("saldo").textContent =
+        moeda(saldo);
+
+    document.getElementById("receitas").textContent =
+        moeda(receitas);
+
+    document.getElementById("despesas").textContent =
+        moeda(despesas);
+
+    return { receitas, despesas };
+}
+
+// Renderizar histórico
+function renderizarTabela() {
+    const tipoFiltro = filtro.value;
+
+    const filtradas = transacoes
+        .filter(t =>
+            tipoFiltro === "todos" ||
+            t.tipo === tipoFiltro
+        )
+        .sort((a, b) => b.data.localeCompare(a.data));
+
+    lista.innerHTML = "";
+
+    if (filtradas.length === 0) {
+        lista.innerHTML = `
+            <tr>
+                <td colspan="6" class="vazio">
+                    Nenhuma movimentação encontrada.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    filtradas.forEach(t => {
+        const linha = document.createElement("tr");
+
+        const descricao = document.createElement("td");
+        descricao.textContent = t.descricao;
+
+        const categoria = document.createElement("td");
+        categoria.textContent = t.categoria;
+
+        const data = document.createElement("td");
+        data.textContent = t.data.split("-").reverse().join("/");
+
+        const tipo = document.createElement("td");
+        tipo.textContent =
+            t.tipo === "receita" ? "Receita" : "Despesa";
+
+        const valor = document.createElement("td");
+        valor.textContent =
+            (t.tipo === "receita" ? "+ " : "- ") + moeda(t.valor);
+
+        valor.className = t.tipo === "receita"
+            ? "valor-receita"
+            : "valor-despesa";
+
+        const acao = document.createElement("td");
+        const botao = document.createElement("button");
+
+        botao.textContent = "Excluir";
+        botao.className = "btn-excluir";
+        botao.addEventListener("click", () => excluir(t.id));
+
+        acao.appendChild(botao);
+
+        linha.append(
+            descricao,
+            categoria,
+            data,
+            tipo,
+            valor,
+            acao
+        );
+
+        lista.appendChild(linha);
+    });
+}
+
+// Gráfico financeiro
+function atualizarGrafico(totais) {
+    const ctx = document
+        .getElementById("grafico")
+        .getContext("2d");
+
+    if (grafico) {
+        grafico.destroy();
+    }
+
+    grafico = new Chart(ctx, {
+        type: "doughnut",
+
+        data: {
+            labels: ["Receitas", "Despesas"],
+
+            datasets: [{
+                data: [
+                    totais.receitas,
+                    totais.despesas
+                ],
+
+                backgroundColor: [
+                    "#059669",
+                    "#dc2626"
+                ],
+
+                borderWidth: 0
+            }]
+        },
+
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+
+            plugins: {
+                legend: {
+                    position: "bottom"
+                },
+
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return context.label + ": " +
+                                moeda(context.raw);
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+// Atualização geral
+function atualizar() {
+    const totais = calcularTotais();
+
+    renderizarTabela();
+
+    atualizarGrafico(totais);
+}
+
+// Filtro
+filtro.addEventListener("change", renderizarTabela);
+
+// Inicializar aplicação
+atualizar();
+
